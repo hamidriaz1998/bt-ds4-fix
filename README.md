@@ -40,7 +40,11 @@ All other connections keep the normal check.
 
 ## Security
 
-Normally the kernel turns these early requests away. With this patch it holds them as pending until the link's security changes. The intent is that no HID channel opens without encryption, but nobody has audited that. The change applies to every Bluetooth device that uses those two PSMs, not only to controllers.
+Normally the kernel turns these early requests away. With this patch it holds them as pending until the link's security changes. The intent is that no HID channel opens without encryption, but nobody has audited that.
+
+There is one possible gap. `l2cap_security_cfm()` completes a pending channel after any successful security event, and its key-size check passes on an unencrypted link. If the computer's own authentication finishes before encryption is on, the channel could be accepted too early.
+
+The change applies to every Bluetooth device that uses those two PSMs, not only to controllers.
 
 ## Tested on
 
