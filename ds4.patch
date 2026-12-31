@@ -1,0 +1,33 @@
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -4129,7 +4129,12 @@
+ 	l2cap_chan_lock(pchan);
+ 
+ 	/* Check if the ACL is secure enough (if not SDP) */
++	/* Some HID devices (e.g. DualShock 4 clones) request the HID PSMs
++	 * before encryption is up. Don't refuse them with security block. */
+ 	if (psm != cpu_to_le16(L2CAP_PSM_SDP) &&
++	    (!(hci_conn_ssp_enabled(conn->hcon) &&
++	       !test_bit(HCI_CONN_ENCRYPT, conn->hcon->flags) &&
++	       (psm == cpu_to_le16(0x0011) || psm == cpu_to_le16(0x0013)))) &&
+ 	    (!hci_conn_check_link_mode(conn->hcon) ||
+ 	    !l2cap_check_enc_key_size(conn->hcon, pchan))) {
+ 		conn->disc_reason = HCI_ERROR_AUTH_FAILURE;
+@@ -4175,7 +4180,16 @@
+ 
+ 	chan->ident = cmd->ident;
+ 
+-	if (conn->info_state & L2CAP_INFO_FEAT_MASK_REQ_DONE) {
++	if (hci_conn_ssp_enabled(conn->hcon) &&
++	    !test_bit(HCI_CONN_ENCRYPT, conn->hcon->flags) &&
++	    (psm == cpu_to_le16(0x0011) || psm == cpu_to_le16(0x0013)) &&
++	    (conn->info_state & L2CAP_INFO_FEAT_MASK_REQ_DONE)) {
++		/* Remote is mid-authentication: don't start our own, just wait
++		 * for the encryption change to complete this channel. */
++		l2cap_state_change(chan, BT_CONNECT2);
++		result = L2CAP_CR_PEND;
++		status = L2CAP_CS_AUTHEN_PEND;
++	} else if (conn->info_state & L2CAP_INFO_FEAT_MASK_REQ_DONE) {
+ 		if (l2cap_chan_check_security(chan, false)) {
+ 			if (test_bit(FLAG_DEFER_SETUP, &chan->flags)) {
+ 				l2cap_state_change(chan, BT_CONNECT2);

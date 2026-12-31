@@ -1,0 +1,46 @@
+#!/bin/bash
+# After an update, rebuild the patched bluetooth.ko (DS4 reconnect fix) for the
+# newest installed kernel if it doesn't have one yet. Source: ~/.local/src/bt-ds4-fix
+
+PKG=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}')
+[[ -n $PKG ]] || exit 0
+
+# 1:7.3.6-17 -> 7.3.6-17-omarchy
+KREL="${PKG#*:}-omarchy"
+KO="/usr/lib/modules/$KREL/updates/bluetooth.ko"
+
+[[ -d /usr/lib/modules/$KREL/build ]] || exit 0
+
+# Confirm that modprobe will actually select the override.
+installed() {
+  [[ -f $KO && $(modinfo -F vermagic "$KO" 2>/dev/null) == "$KREL "* &&
+     $(realpath -e "$(modinfo -n -k "$KREL" bluetooth 2>/dev/null)" 2>/dev/null) == "$(realpath -e "$KO")" ]]
+}
+installed && exit 0
+
+echo "Kernel $KREL has no active DS4 Bluetooth override, building it..."
+state="${XDG_STATE_HOME:-$HOME/.local/state}/bt-ds4-fix"
+log="$state/$KREL.log"
+if ! mkdir -p "$state" || ! (umask 077; touch "$log"); then
+  log=/dev/null
+fi
+echo "=== $(date -Is) ===" >> "$log"
+~/.local/src/bt-ds4-fix/rebuild.sh --kernel "$KREL" 2>&1 | tee -a "$log"
+rc=${PIPESTATUS[0]}
+detail="See $log"
+[[ $log == /dev/null ]] && detail="Check the update terminal."
+echo "Rebuild exit status: $rc" >> "$log"
+if installed; then
+  if (( rc == 0 )); then
+    omarchy-notification-send -g 󰂯 "DS4 Bluetooth patch rebuilt" "Patched bluetooth.ko installed for $KREL. Reboot to load it." 2>/dev/null || true
+  else
+    omarchy-notification-send -g 󰂯 "DS4 Bluetooth patch warning" "Patched module selected for $KREL, but rebuild exited with $rc. $detail" 2>/dev/null || true
+  fi
+else
+  reason="Patched module unavailable for $KREL (rebuild exit $rc)."
+  if (( rc == 126 || rc == 127 )); then
+    reason+=" Check installation authorization and required commands."
+  fi
+  omarchy-notification-send -u critical -g 󰂯 "DS4 Bluetooth patch failed" "$reason $detail" 2>/dev/null || true
+  exit 1
+fi
